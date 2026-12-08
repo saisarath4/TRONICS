@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "homepage": "https://saisarath4.github.io/tronics-india-electronics",
+  "homepage": "https://saisarath4.github.io/TRONICS",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
