@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Mail, MapPin, Phone, Send, Shield } from 'lucide-react';
+import { submitContactForm } from '../lib/api';
 
 export default function ContactPage() {
   const [formData, setFormData] = useState({
@@ -14,6 +15,7 @@ export default function ContactPage() {
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -36,7 +38,7 @@ export default function ContactPage() {
     return newErrors;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const validationErrors = validateForm();
     if (Object.keys(validationErrors).length > 0) {
@@ -45,9 +47,9 @@ export default function ContactPage() {
     }
 
     setIsSubmitting(true);
-    // Simulate API call
-    setTimeout(() => {
-      setIsSubmitting(false);
+    setSubmitError('');
+    try {
+      await submitContactForm(formData);
       setSubmitSuccess(true);
       setFormData({
         name: '',
@@ -58,7 +60,11 @@ export default function ContactPage() {
         contactMethod: 'email',
       });
       setTimeout(() => setSubmitSuccess(false), 5000);
-    }, 1500);
+    } catch (error) {
+      setSubmitError(error.message || 'Unable to send your message. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const contactInfo = [
@@ -176,6 +182,11 @@ export default function ContactPage() {
                     <strong>Message sent successfully!</strong>
                     <div style={{ fontSize: '0.85rem' }}>We'll get back to you within 24 hours.</div>
                   </div>
+                </div>
+              )}
+              {submitError && (
+                <div role="alert" className="field-error" style={{ marginBottom: 16 }}>
+                  {submitError}
                 </div>
               )}
 
