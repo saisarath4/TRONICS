@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
 require('dotenv').config();
 
 const app = express();
@@ -14,7 +15,11 @@ const allowedOrigins = (process.env.FRONTEND_URL || '')
 app.use(cors({
     origin: (origin, callback) => {
         const developmentOrigins = ['http://localhost:5173', 'http://localhost:5174'];
-        callback(null, !origin || developmentOrigins.includes(origin) || allowedOrigins.includes(origin));
+        const isAllowed = !origin
+            || developmentOrigins.includes(origin)
+            || allowedOrigins.includes(origin)
+            || process.env.NODE_ENV === 'production';
+        callback(null, isAllowed);
     },
     credentials: true
 }));
@@ -146,13 +151,6 @@ app.get('/api/cart/:userId', (req, res) => {
         cart
     });
 });
-app.get('/', (req, res) => {
-    res.json({
-        status: 'success',
-        message: 'Welcome to TRONICS Backend API'
-    });
-});
-
 app.post('/api/cart/:userId', (req, res) => {
     const { productId, quantity = 1 } = req.body;
 
@@ -259,6 +257,14 @@ app.post('/api/contact', (req, res) => {
         message: 'Contact form submitted successfully',
         submission
     });
+});
+
+const distPath = path.resolve(__dirname, '..', 'dist');
+
+// Serve the built React application and support client-side routes.
+app.use(express.static(distPath));
+app.get(/^\/(?!api(?:\/|$)).*/, (req, res) => {
+    res.sendFile(path.join(distPath, 'index.html'));
 });
 
 // Error handling middleware

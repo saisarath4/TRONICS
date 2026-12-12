@@ -172,8 +172,14 @@ CREATE TABLE wishlist_items (
 
 ### Vercel
 1. Connect your GitHub repository to Vercel
-2. Add environment variables in Vercel dashboard
-3. Deploy with default settings
+2. Set `VITE_API_URL` to the public Render API URL
+3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` if Supabase is used
+4. Deploy with default settings
+
+### Render
+1. Use the included `render.yaml` Blueprint
+2. Render builds both the Vite frontend and Express backend
+3. Set `FRONTEND_URL` to the deployed frontend URL if a separate frontend is used
 
 ### Netlify
 1. Connect your GitHub repository to Netlify

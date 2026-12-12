@@ -1,11 +1,10 @@
 services:
   - type: web
-    name: tronics-api
+    name: tronics
     runtime: node
     plan: free
-    rootDir: backend
-    buildCommand: npm install
-    startCommand: npm start
+    buildCommand: npm install && npm install --prefix backend && npm run build
+    startCommand: node backend/server.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV

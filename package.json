@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "start": "node backend/server.js",
     "deploy": "npm run build && gh-pages -d dist"
   },
   "dependencies": {
