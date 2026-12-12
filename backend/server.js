@@ -69,10 +69,29 @@ const contactSubmissionSchema = new mongoose.Schema({
     status: { type: String, default: 'received' }
 }, { timestamps: true });
 
+const employeeSchema = new mongoose.Schema({
+    employeeId: { type: String, required: true, unique: true },
+    name: { type: String, required: true },
+    email: { type: String, required: true, unique: true },
+    department: { type: String, required: true },
+    designation: { type: String, required: true },
+    phone: String,
+    joiningDate: { type: Date, required: true },
+    salary: {
+        baseSalary: { type: Number, required: true },
+        allowances: { type: Number, default: 0 },
+        deductions: { type: Number, default: 0 },
+        grossSalary: { type: Number, required: true },
+        netSalary: { type: Number, required: true },
+        currency: { type: String, default: 'INR' }
+    }
+}, { timestamps: true });
+
 const Product = mongoose.model('Product', productSchema);
 const CartItem = mongoose.model('CartItem', cartItemSchema);
 const WishlistItem = mongoose.model('WishlistItem', wishlistItemSchema);
 const ContactSubmission = mongoose.model('ContactSubmission', contactSubmissionSchema);
+const Employee = mongoose.model('Employee', employeeSchema);
 
 async function connectDatabase() {
     if (!process.env.MONGO_URI) {
@@ -249,6 +268,84 @@ app.post('/api/wishlist/:userId', async (req, res, next) => {
     }
 });
 
+const demoEmployees = [
+    {
+        employeeId: 'EMP001',
+        name: 'Aarav Sharma',
+        email: 'aarav.sharma@example.com',
+        department: 'Engineering',
+        designation: 'Senior Electronics Engineer',
+        phone: '+91-9876543210',
+        joiningDate: new Date('2023-04-10'),
+        salary: { baseSalary: 50000, allowances: 12000, deductions: 5000, grossSalary: 62000, netSalary: 57000, currency: 'INR' }
+    },
+    {
+        employeeId: 'EMP002',
+        name: 'Diya Patel',
+        email: 'diya.patel@example.com',
+        department: 'Sales',
+        designation: 'Sales Manager',
+        phone: '+91-9876543211',
+        joiningDate: new Date('2022-08-15'),
+        salary: { baseSalary: 42000, allowances: 10000, deductions: 4200, grossSalary: 52000, netSalary: 47800, currency: 'INR' }
+    },
+    {
+        employeeId: 'EMP003',
+        name: 'Vihaan Reddy',
+        email: 'vihaan.reddy@example.com',
+        department: 'Operations',
+        designation: 'Operations Executive',
+        phone: '+91-9876543212',
+        joiningDate: new Date('2024-01-08'),
+        salary: { baseSalary: 30000, allowances: 7000, deductions: 3000, grossSalary: 37000, netSalary: 34000, currency: 'INR' }
+    },
+    {
+        employeeId: 'EMP004',
+        name: 'Ananya Iyer',
+        email: 'ananya.iyer@example.com',
+        department: 'Finance',
+        designation: 'Accounts Analyst',
+        phone: '+91-9876543213',
+        joiningDate: new Date('2023-11-20'),
+        salary: { baseSalary: 36000, allowances: 8000, deductions: 3600, grossSalary: 44000, netSalary: 40400, currency: 'INR' }
+    },
+    {
+        employeeId: 'EMP005',
+        name: 'Kabir Singh',
+        email: 'kabir.singh@example.com',
+        department: 'Customer Support',
+        designation: 'Support Lead',
+        phone: '+91-9876543214',
+        joiningDate: new Date('2022-06-01'),
+        salary: { baseSalary: 34000, allowances: 8000, deductions: 3400, grossSalary: 42000, netSalary: 38600, currency: 'INR' }
+    }
+];
+
+app.get('/api/employees', async (req, res, next) => {
+    try {
+        const employees = await Employee.find().sort({ employeeId: 1 }).lean();
+        res.json({ status: 'success', count: employees.length, employees });
+    } catch (error) {
+        next(error);
+    }
+});
+
+app.post('/api/employees/seed', async (req, res, next) => {
+    try {
+        const operations = demoEmployees.map(employee => ({
+            updateOne: {
+                filter: { employeeId: employee.employeeId },
+                update: { $set: employee },
+                upsert: true
+            }
+        }));
+        const result = await Employee.bulkWrite(operations);
+        res.status(201).json({ status: 'success', message: 'Five demo employees added', result });
+    } catch (error) {
+        next(error);
+    }
+});
+
 // Categories API
 app.get('/api/categories', (req, res) => {
     const categories = [
@@ -340,6 +437,13 @@ async function startServer() {
         { $setOnInsert: sampleProducts[0] },
         { upsert: true }
     );
+    await Employee.bulkWrite(demoEmployees.map(employee => ({
+        updateOne: {
+            filter: { employeeId: employee.employeeId },
+            update: { $set: employee },
+            upsert: true
+        }
+    })));
 
     app.listen(PORT, () => {
         console.log(`🚀 TRONICS Backend Server running on port ${PORT}`);
