@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const mongoose = require('mongoose');
 require('dotenv').config();
 
 const app = express();
@@ -26,13 +27,70 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+const productSchema = new mongoose.Schema({
+    id: { type: String, required: true, unique: true },
+    sku: String,
+    name: { type: String, required: true },
+    category: String,
+    categoryLabel: String,
+    brand: String,
+    price: Number,
+    originalPrice: Number,
+    rating: Number,
+    reviews: Number,
+    inStock: { type: Boolean, default: true },
+    badge: String,
+    featured: { type: Boolean, default: false },
+    image: String,
+    shortDescription: String,
+    description: String,
+    specs: [{ label: String, value: String }]
+}, { timestamps: true });
+
+const cartItemSchema = new mongoose.Schema({
+    userId: { type: String, required: true, index: true },
+    productId: { type: String, required: true },
+    quantity: { type: Number, required: true, min: 1, default: 1 }
+}, { timestamps: true });
+
+const wishlistItemSchema = new mongoose.Schema({
+    userId: { type: String, required: true, index: true },
+    productId: { type: String, required: true }
+}, { timestamps: true });
+
+wishlistItemSchema.index({ userId: 1, productId: 1 }, { unique: true });
+
+const contactSubmissionSchema = new mongoose.Schema({
+    name: { type: String, required: true },
+    email: { type: String, required: true },
+    subject: { type: String, required: true },
+    message: { type: String, required: true },
+    contactMethod: { type: String, default: 'email' },
+    status: { type: String, default: 'received' }
+}, { timestamps: true });
+
+const Product = mongoose.model('Product', productSchema);
+const CartItem = mongoose.model('CartItem', cartItemSchema);
+const WishlistItem = mongoose.model('WishlistItem', wishlistItemSchema);
+const ContactSubmission = mongoose.model('ContactSubmission', contactSubmissionSchema);
+
+async function connectDatabase() {
+    if (!process.env.MONGO_URI) {
+        throw new Error('MONGO_URI is not configured');
+    }
+
+    await mongoose.connect(process.env.MONGO_URI);
+    console.log('Connected to MongoDB');
+}
+
 // Health check endpoint
 app.get('/api/health', (req, res) => {
     res.status(200).json({
         status: 'success',
         message: 'TRONICS Backend API is running',
         timestamp: new Date().toISOString(),
-        version: '1.0.0'
+        version: '1.0.0',
+        database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected'
     });
 });
 
@@ -64,64 +122,34 @@ const sampleProducts = [{
 }];
 
 // Products API endpoints
-app.get('/api/products', (req, res) => {
-    const { category, search, minPrice, maxPrice, sortBy } = req.query;
-
-    let products = [...sampleProducts];
-
-    // Filter by category
-    if (category && category !== 'all') {
-        products = products.filter(p => p.category === category);
-    }
-
-    // Filter by search query
-    if (search) {
-        const query = search.toLowerCase();
-        products = products.filter(p =>
-            p.name.toLowerCase().includes(query) ||
-            p.categoryLabel.toLowerCase().includes(query) ||
-            p.brand.toLowerCase().includes(query) ||
-            p.shortDescription.toLowerCase().includes(query)
-        );
-    }
-
-    // Filter by price range
-    if (minPrice) {
-        products = products.filter(p => p.price >= parseInt(minPrice));
-    }
-
-    if (maxPrice) {
-        products = products.filter(p => p.price <= parseInt(maxPrice));
-    }
-
-    // Sort products
-    if (sortBy) {
-        switch (sortBy) {
-            case 'price-low':
-                products.sort((a, b) => a.price - b.price);
-                break;
-            case 'price-high':
-                products.sort((a, b) => b.price - a.price);
-                break;
-            case 'rating':
-                products.sort((a, b) => b.rating - a.rating);
-                break;
-            case 'newest':
-                // For now, sort by ID (simulating date)
-                products.sort((a, b) => b.id.localeCompare(a.id));
-                break;
+app.get('/api/products', async (req, res, next) => {
+    try {
+        const { category, search, minPrice, maxPrice, sortBy } = req.query;
+        const filter = {};
+        if (category && category !== 'all') filter.category = category;
+        if (search) {
+            const pattern = new RegExp(search, 'i');
+            filter.$or = [{ name: pattern }, { categoryLabel: pattern }, { brand: pattern }, { shortDescription: pattern }];
         }
-    }
+        if (minPrice) filter.price = { ...filter.price, $gte: parseInt(minPrice) };
+        if (maxPrice) filter.price = { ...filter.price, $lte: parseInt(maxPrice) };
 
-    res.json({
-        status: 'success',
-        count: products.length,
-        products
-    });
+        let query = Product.find(filter);
+        if (sortBy === 'price-low') query = query.sort({ price: 1 });
+        if (sortBy === 'price-high') query = query.sort({ price: -1 });
+        if (sortBy === 'rating') query = query.sort({ rating: -1 });
+        if (sortBy === 'newest') query = query.sort({ createdAt: -1 });
+
+        const products = await query.lean();
+        res.json({ status: 'success', count: products.length, products });
+    } catch (error) {
+        next(error);
+    }
 });
 
-app.get('/api/products/:id', (req, res) => {
-    const product = sampleProducts.find(p => p.id === req.params.id);
+app.get('/api/products/:id', async (req, res, next) => {
+    try {
+    const product = await Product.findOne({ id: req.params.id }).lean();
 
     if (!product) {
         return res.status(404).json({
@@ -134,24 +162,26 @@ app.get('/api/products/:id', (req, res) => {
         status: 'success',
         product
     });
+    } catch (error) {
+        next(error);
+    }
 });
 
 // Cart API endpoints (simulated)
-app.get('/api/cart/:userId', (req, res) => {
-    // Simulated cart data
-    const cart = [{
-        id: 'cart-1',
-        productId: 'boat-anc-pro',
-        quantity: 2,
-        addedAt: new Date().toISOString()
-    }];
+app.get('/api/cart/:userId', async (req, res, next) => {
+    try {
+    const cart = await CartItem.find({ userId: req.params.userId }).sort({ createdAt: -1 }).lean();
 
     res.json({
         status: 'success',
         cart
     });
+    } catch (error) {
+        next(error);
+    }
 });
-app.post('/api/cart/:userId', (req, res) => {
+app.post('/api/cart/:userId', async (req, res, next) => {
+    try {
     const { productId, quantity = 1 } = req.body;
 
     if (!productId) {
@@ -161,30 +191,39 @@ app.post('/api/cart/:userId', (req, res) => {
         });
     }
 
+    const cartItem = await CartItem.findOneAndUpdate(
+        { userId: req.params.userId, productId },
+        { $inc: { quantity: parseInt(quantity) } },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+    ).lean();
+
     res.status(201).json({
         status: 'success',
         message: 'Product added to cart',
-        cartItem: {
-            id: `cart-${Date.now()}`,
-            productId,
-            quantity,
-            addedAt: new Date().toISOString()
-        }
+        cartItem
     });
+    } catch (error) {
+        next(error);
+    }
 });
 
 // Wishlist API endpoints
-app.get('/api/wishlist/:userId', (req, res) => {
-    // Simulated wishlist data
-    const wishlist = ['boat-anc-pro'];
+app.get('/api/wishlist/:userId', async (req, res, next) => {
+    try {
+    const items = await WishlistItem.find({ userId: req.params.userId }).lean();
+    const wishlist = items.map(item => item.productId);
 
     res.json({
         status: 'success',
         wishlist
     });
+    } catch (error) {
+        next(error);
+    }
 });
 
-app.post('/api/wishlist/:userId', (req, res) => {
+app.post('/api/wishlist/:userId', async (req, res, next) => {
+    try {
     const { productId } = req.body;
 
     if (!productId) {
@@ -194,11 +233,20 @@ app.post('/api/wishlist/:userId', (req, res) => {
         });
     }
 
+    await WishlistItem.findOneAndUpdate(
+        { userId: req.params.userId, productId },
+        { $setOnInsert: { userId: req.params.userId, productId } },
+        { upsert: true, new: true }
+    );
+
     res.status(201).json({
         status: 'success',
         message: 'Product added to wishlist',
         productId
     });
+    } catch (error) {
+        next(error);
+    }
 });
 
 // Categories API
@@ -220,7 +268,8 @@ app.get('/api/categories', (req, res) => {
 });
 
 // Contact form submission
-app.post('/api/contact', (req, res) => {
+app.post('/api/contact', async (req, res, next) => {
+    try {
     const { name, email, subject, message, contactMethod = 'email' } = req.body;
 
     // Basic validation
@@ -240,23 +289,22 @@ app.post('/api/contact', (req, res) => {
         });
     }
 
-    // Simulate saving to database
-    const submission = {
-        id: `contact-${Date.now()}`,
+    const submission = await ContactSubmission.create({
         name,
         email,
         subject,
         message,
-        contactMethod,
-        submittedAt: new Date().toISOString(),
-        status: 'received'
-    };
+        contactMethod
+    });
 
     res.status(201).json({
         status: 'success',
         message: 'Contact form submitted successfully',
         submission
     });
+    } catch (error) {
+        next(error);
+    }
 });
 
 const distPath = path.resolve(__dirname, '..', 'dist');
@@ -285,11 +333,24 @@ app.use((req, res) => {
     });
 });
 
-// Start server
-app.listen(PORT, () => {
-    console.log(`🚀 TRONICS Backend Server running on port ${PORT}`);
-    console.log(`📡 Health check: http://localhost:${PORT}/api/health`);
-    console.log(`🛍️  Products API: http://localhost:${PORT}/api/products`);
-    console.log(`🛒 Cart API: http://localhost:${PORT}/api/cart/:userId`);
-    console.log(`💝 Wishlist API: http://localhost:${PORT}/api/wishlist/:userId`);
+async function startServer() {
+    await connectDatabase();
+    await Product.updateOne(
+        { id: 'boat-anc-pro' },
+        { $setOnInsert: sampleProducts[0] },
+        { upsert: true }
+    );
+
+    app.listen(PORT, () => {
+        console.log(`🚀 TRONICS Backend Server running on port ${PORT}`);
+        console.log(`📡 Health check: http://localhost:${PORT}/api/health`);
+        console.log(`🛍️  Products API: http://localhost:${PORT}/api/products`);
+        console.log(`🛒 Cart API: http://localhost:${PORT}/api/cart/:userId`);
+        console.log(`💝 Wishlist API: http://localhost:${PORT}/api/wishlist/:userId`);
+    });
+}
+
+startServer().catch(error => {
+    console.error('Failed to start server:', error.message);
+    process.exit(1);
 });
